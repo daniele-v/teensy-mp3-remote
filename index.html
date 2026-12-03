@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<title>Teensy MP3 Remote</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --panel2: #1f2630; --line: #2a323d;
+    --text: #e6edf3; --dim: #8b949e; --accent: #2fd17a; --accent2: #ffb02e; --err: #ff5c5c;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: 12px 12px calc(76px + env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto; }
+  button { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 14px; cursor: pointer; }
+  button:active { transform: scale(.97); }
+  button.on { background: var(--accent); color: #04170c; border-color: var(--accent); font-weight: 600; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin-bottom: 12px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .grow { flex: 1; min-width: 0; }
+  .dim { color: var(--dim); }
+  .small { font-size: 12.5px; }
+  .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  header h1 { font-size: 17px; margin: 0; flex: 1; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); }
+  #dot.ok { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+  #connectCard p { margin: 6px 0 12px; }
+  #title { font-size: 20px; font-weight: 650; }
+  #artist { color: var(--accent); }
+  canvas { width: 100%; height: 120px; display: block; margin: 12px 0 8px; }
+  .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); }
+  .times { display: flex; justify-content: space-between; margin-top: 6px; }
+  .transport { display: flex; justify-content: center; gap: 14px; margin-top: 12px; }
+  .transport button { width: 60px; height: 60px; border-radius: 50%; padding: 0; font-size: 22px; }
+  .transport #bPlay { width: 72px; height: 72px; font-size: 28px; background: var(--accent); color: #04170c; border: 0; }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
+  .seg { display: flex; gap: 6px; }
+  .seg button { flex: 1; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--panel2); color: var(--accent2); border: 1px solid var(--line); }
+
+  #list { list-style: none; margin: 0; padding: 0; }
+  #list li { display: flex; align-items: center; gap: 10px; padding: 11px 6px; border-bottom: 1px solid var(--line); }
+  #list li:last-child { border-bottom: 0; }
+  #list li.playing { color: var(--accent); font-weight: 600; }
+  #list .ic { width: 22px; text-align: center; color: var(--dim); }
+  #list li.dir .ic { color: var(--accent2); }
+
+  .eq { display: flex; justify-content: space-between; gap: 6px; height: 190px; margin-top: 10px; }
+  .band { flex: 1; display: flex; flex-direction: column; align-items: center; }
+  .band input { writing-mode: vertical-lr; direction: rtl; width: 34px; height: 140px; }
+  .band .v { font-size: 12px; }
+  .band .l { font-size: 11px; color: var(--dim); }
+  select { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .opt { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .opt:last-child { border-bottom: 0; }
+
+  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--panel);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; border: 0; border-radius: 0; background: none; padding: 12px 0 14px; color: var(--dim); }
+  nav button.sel { color: var(--accent); }
+  .tab { display: none; }
+  .tab.sel { display: block; }
+  #toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--panel2);
+    border: 1px solid var(--accent2); padding: 10px 16px; border-radius: 12px; opacity: 0; transition: opacity .25s;
+    pointer-events: none; max-width: 90vw; text-align: center; }
+  #toast.show { opacity: 1; }
+  .disabled { opacity: .45; pointer-events: none; }
+</style>
+</head>
+<body>
+<header>
+  <div id="dot"></div>
+  <h1>Teensy MP3</h1>
+  <span id="srcBadge" class="badge">SD</span>
+</header>
+
+<div id="connectCard" class="card">
+  <b>Non collegato</b>
+  <p class="dim small" id="connectHelp">Collega il Teensy al telefono con un cavo USB-C OTG, poi premi <i>Collega</i>.
+    Chrome chiederà il permesso di usare i dispositivi MIDI.</p>
+  <button id="bConnect" class="on">Collega</button>
+</div>
+
+<main id="ui" class="disabled">
+  <!-- In riproduzione -->
+  <section class="tab sel" id="tabPlay">
+    <div class="card">
+      <div id="title" class="ellipsis">Nessun brano</div>
+      <div id="artist" class="ellipsis">&nbsp;</div>
+      <div id="album" class="ellipsis dim small">&nbsp;</div>
+      <canvas id="spec" width="640" height="240"></canvas>
+      <div id="progWrap">
+        <div class="progress"><div id="prog"></div></div>
+        <div class="times small dim"><span id="tPos">0:00</span><span id="tInfo"></span><span id="tDur">--:--</span></div>
+      </div>
+      <div class="transport">
+        <button id="bPrev" aria-label="Precedente">⏮</button>
+        <button id="bPlay" aria-label="Play/Pausa">▶</button>
+        <button id="bNext" aria-label="Successivo">⏭</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row"><span>Volume</span><span class="grow"></span><b id="volVal">–</b></div>
+      <input type="range" id="vol" min="0" max="100" step="1">
+    </div>
+    <div class="card">
+      <div class="dim small" style="margin-bottom:8px">Sorgente audio</div>
+      <div class="seg">
+        <button id="srcSd">Scheda SD</button>
+        <button id="srcUsb">Telefono (USB)</button>
+      </div>
+      <div id="usbHint" class="dim small" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <!-- Libreria -->
+  <section class="tab" id="tabLib">
+    <div class="card">
+      <div class="row">
+        <button id="bUp">↑</button>
+        <div class="grow ellipsis" id="path">/</div>
+        <button id="bAll">▶ Tutta</button>
+      </div>
+    </div>
+    <div class="card" style="padding:4px 10px"><ul id="list"></ul></div>
+  </section>
+
+  <!-- Equalizzatore e impostazioni -->
+  <section class="tab" id="tabEq">
+    <div class="card">
+      <div class="row"><span class="grow">Equalizzatore</span><select id="eqPreset"></select></div>
+      <div class="eq" id="eq"></div>
+    </div>
+    <div class="card">
+      <div class="opt"><span>Casuale</span><button id="oShuf">OFF</button></div>
+      <div class="opt"><span>Ripetizione</span>
+        <div class="seg"><button data-rep="0">No</button><button data-rep="1">Tutti</button><button data-rep="2">Brano</button></div></div>
+      <div class="opt"><span>Loudness</span><button id="oLoud">OFF</button></div>
+      <div class="opt"><span>Volume automatico</span><button id="oAvc">OFF</button></div>
+      <div class="opt"><span>Riprendi all'avvio</span><button id="oRes">OFF</button></div>
+    </div>
+    <div class="dim small" id="cpu" style="text-align:center"></div>
+  </section>
+</main>
+
+<nav>
+  <button data-tab="tabPlay" class="sel">♫ In riproduzione</button>
+  <button data-tab="tabLib">▤ Libreria</button>
+  <button data-tab="tabEq">☰ EQ e opzioni</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+"use strict";
+// Protocollo: SysEx F0 7D 54 <ASCII> F7 (vedi Remote.h nel firmware)
+const HDR = [0xF0, 0x7D, 0x54];
+const $ = (id) => document.getElementById(id);
+const EQ_LABELS = ["115Hz", "330Hz", "990Hz", "3kHz", "9.9kHz"];
+
+let midi = null, out = null, inp = null;
+let st = null, lastStAt = 0, lastMsgAt = 0;
+let listing = { p: "/", n: 0, root: 1, e: [] };
+let track = { f: "", dir: "" };
+let spec = new Array(34).fill(0), specShown = new Array(34).fill(0);
+let dragging = { vol: false, eq: -1 };
+
+// ---------------------------------------------------------------- MIDI
+async function connect() {
+  if (!navigator.requestMIDIAccess) {
+    $("connectHelp").textContent = "Questo browser non supporta Web MIDI. Usa Chrome su Android, aprendo la pagina da https:// o da localhost.";
+    return;
+  }
+  try {
+    midi = await navigator.requestMIDIAccess({ sysex: true });
+  } catch (e) {
+    $("connectHelp").textContent = "Permesso MIDI negato (" + e.message + "). Riprova e consenti l'accesso.";
+    return;
+  }
+  midi.onstatechange = pickPorts;
+  pickPorts();
+}
+
+function pickPorts() {
+  const find = (map) => {
+    const all = [...map.values()].filter((p) => p.state !== "disconnected");
+    return all.find((p) => /teensy/i.test(p.name + " " + p.manufacturer)) || null;
+  };
+  const i = find(midi.inputs), o = find(midi.outputs);
+  if (i !== inp) {
+    if (inp) inp.onmidimessage = null;
+    inp = i;
+    if (inp) inp.onmidimessage = onMessage;
+  }
+  if (o !== out) {
+    out = o;
+    if (out) send("hi");
+  }
+  if (!inp || !out) setLinked(false, "Teensy non trovato: controlla il cavo e che lo sketch sia compilato con USB Type \"Serial + MIDI + Audio\".");
+}
+
+function send(cmd) {
+  if (!out) return;
+  const bytes = [...HDR];
+  for (const ch of cmd) bytes.push(ch.charCodeAt(0) & 0x7f);
+  bytes.push(0xF7);
+  try { out.send(bytes); } catch (e) { console.warn(e); }
+}
+
+function onMessage(ev) {
+  const d = ev.data;
+  if (d.length < 5 || d[0] !== 0xF0 || d[1] !== 0x7D || d[2] !== 0x54) return;
+  let s = "";
+  for (let k = 3; k < d.length - 1; k++) s += String.fromCharCode(d[k]);
+  let m;
+  try { m = JSON.parse(s); } catch (e) { console.warn("JSON non valido", s); return; }
+  lastMsgAt = performance.now();
+  setLinked(true);
+  handlers[m.t]?.(m);
+}
+
+setInterval(() => {
+  if (out) send("hi");  // keep-alive: il Teensy trasmette solo se lo riceve
+  if (performance.now() - lastMsgAt > 3500) setLinked(false);
+}, 1500);
+
+function setLinked(ok, help) {
+  $("dot").classList.toggle("ok", ok);
+  $("connectCard").style.display = ok ? "none" : "";
+  $("ui").classList.toggle("disabled", !ok);
+  if (help && !ok) $("connectHelp").textContent = help;
+}
+
+// ---------------------------------------------------------------- messaggi
+const handlers = {
+  st(m) { st = m; lastStAt = performance.now(); renderStatus(); },
+  tr(m) { track = m; renderTrack(); renderList(); },
+  ls(m) { listing = { p: m.p, n: m.n, root: m.root, e: [] }; renderList(); },
+  le(m) { m.e.forEach((e, k) => (listing.e[m.i + k] = { d: e[0], name: e[1] })); renderList(); },
+  sp(m) { for (let k = 0; k < 34; k++) spec[k] = parseInt(m.v[k], 16) / 15; },
+  eqn(m) {
+    $("eqPreset").innerHTML = m.n.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join("");
+    if (st) $("eqPreset").value = st.eq;
+  },
+  msg(m) { toast(m.m); },
+};
+
+// ---------------------------------------------------------------- render
+const fmt = (ms) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function renderStatus() {
+  const usb = st.src === 1;
+  $("srcBadge").textContent = usb ? "USB" : "SD";
+  $("srcSd").classList.toggle("on", !usb);
+  $("srcUsb").classList.toggle("on", usb);
+  $("srcUsb").disabled = !st.usb;
+  $("usbHint").textContent = !st.usb ? "Audio USB non attivo nel firmware (USB Type \"Serial + MIDI + Audio\")."
+    : usb ? "Il Teensy suona l'audio del telefono: avvia la musica da qualsiasi app."
+    : "";
+  $("bPlay").textContent = st.ps === 1 && !usb ? "⏸" : "▶";
+  $("progWrap").style.display = usb ? "none" : "";
+  if (!dragging.vol) { $("vol").value = st.vol; }
+  $("volVal").textContent = st.vol;
+  if (usb) {
+    $("title").textContent = "Audio USB dal telefono";
+    $("artist").innerHTML = "&nbsp;"; $("album").innerHTML = "&nbsp;";
+  } else renderTrack();
+  $("tInfo").textContent = st.of ? `${st.n}/${st.of}` + (track.kb ? `  ${track.vbr ? "VBR " : ""}${track.kb} kbps` : "") : "";
+
+  $("eqPreset").value = st.eq;
+  st.eqb.forEach((v, i) => {
+    if (dragging.eq !== i) $("eqs" + i).value = v;
+    $("eqv" + i).textContent = (v >= 0 ? "+" : "") + (v * 0.12).toFixed(1);
+  });
+  $("oShuf").textContent = st.shuf ? "ON" : "OFF"; $("oShuf").classList.toggle("on", !!st.shuf);
+  $("oLoud").textContent = st.loud ? "ON" : "OFF"; $("oLoud").classList.toggle("on", !!st.loud);
+  $("oAvc").textContent = st.avc ? "ON" : "OFF"; $("oAvc").classList.toggle("on", !!st.avc);
+  $("oRes").textContent = st.res ? "ON" : "OFF"; $("oRes").classList.toggle("on", !!st.res);
+  document.querySelectorAll("[data-rep]").forEach((b) => b.classList.toggle("on", +b.dataset.rep === st.rep));
+  $("cpu").textContent = `CPU audio max ${st.cpu}%`;
+}
+
+function renderTrack() {
+  if (st && st.src === 1) return;
+  $("title").textContent = track.ti || "Nessun brano";
+  $("artist").textContent = track.ti ? (track.ar || "Artista sconosciuto") : " ";
+  $("album").textContent = track.al || " ";
+}
+
+function renderList() {
+  $("path").textContent = listing.p;
+  $("bUp").disabled = !!listing.root;
+  const playingHere = track.dir === listing.p;
+  $("list").innerHTML = listing.e.map((e, i) => e
+    ? `<li data-i="${i}" class="${e.d ? "dir" : ""} ${!e.d && playingHere && e.name === track.f ? "playing" : ""}">
+         <span class="ic">${e.d ? "📁" : "♪"}</span><span class="grow ellipsis">${esc(e.name)}</span></li>`
+    : "").join("") || `<li class="dim">Cartella vuota</li>`;
+}
+
+// progresso interpolato tra uno stato e l'altro + spettro animato
+const cv = $("spec"), cx = cv.getContext("2d");
+function frame() {
+  if (st && st.src === 0) {
+    const pos = st.pos + (st.ps === 1 ? performance.now() - lastStAt : 0);
+    const p = st.dur ? Math.min(pos, st.dur) : pos;
+    $("prog").style.width = st.dur ? (100 * p / st.dur) + "%" : "0";
+    $("tPos").textContent = fmt(p);
+    $("tDur").textContent = st.dur ? fmt(st.dur) : "--:--";
+  }
+  const W = cv.width, H = cv.height, n = 32, gap = 4, bw = (W - gap * (n - 1)) / n, vuH = 14;
+  cx.clearRect(0, 0, W, H);
+  const top = H - 2 * vuH - 16;
+  for (let k = 0; k < 34; k++) specShown[k] += (spec[k] - specShown[k]) * 0.5;
+  for (let k = 0; k < n; k++) {
+    const h = Math.max(2, specShown[k] * top);
+    const g = cx.createLinearGradient(0, top, 0, 0);
+    g.addColorStop(0, "#0a8cff"); g.addColorStop(0.7, "#2fd17a"); g.addColorStop(1, "#ffb02e");
+    cx.fillStyle = g;
+    cx.fillRect(k * (bw + gap), top - h, bw, h);
+  }
+  [specShown[32], specShown[33]].forEach((v, k) => {
+    const y = top + 8 + k * (vuH + 2);
+    cx.fillStyle = "#2a323d"; cx.fillRect(0, y, W, vuH - 4);
+    cx.fillStyle = v > 0.92 ? "#ff5c5c" : "#2fd17a"; cx.fillRect(0, y, W * v, vuH - 4);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------- comandi
+function throttle(fn, ms) {
+  let t = 0, pending = null;
+  return (...a) => {
+    const now = Date.now();
+    if (now - t >= ms) { t = now; fn(...a); }
+    else { clearTimeout(pending); pending = setTimeout(() => { t = Date.now(); fn(...a); }, ms - (now - t)); }
+  };
+}
+
+$("bConnect").onclick = connect;
+$("bPlay").onclick = () => send("p");
+$("bNext").onclick = () => send("n");
+$("bPrev").onclick = () => send("b");
+$("bPlay").oncontextmenu = (e) => { e.preventDefault(); send("s"); };  // pressione lunga = stop
+$("srcSd").onclick = () => send("src sd");
+$("srcUsb").onclick = () => send("src usb");
+
+const sendVol = throttle((v) => send("v " + v), 80);
+$("vol").oninput = (e) => { dragging.vol = true; $("volVal").textContent = e.target.value; sendVol(e.target.value); };
+$("vol").onchange = (e) => { dragging.vol = false; send("v " + e.target.value); };
+
+$("bUp").onclick = () => send("cd ..");
+$("bAll").onclick = () => send("all");
+$("list").onclick = (e) => {
+  const li = e.target.closest("li[data-i]");
+  if (!li) return;
+  const i = +li.dataset.i;
+  send(listing.e[i].d ? "cd " + i : "play " + i);
+};
+
+$("eqPreset").onchange = (e) => send("eq " + e.target.value);
+$("eq").innerHTML = EQ_LABELS.map((l, i) => `<div class="band"><span class="v" id="eqv${i}">0.0</span>
+  <input type="range" id="eqs${i}" min="-100" max="100" step="5" value="0"><span class="l">${l}</span></div>`).join("");
+EQ_LABELS.forEach((_, i) => {
+  const s = $("eqs" + i), f = throttle((v) => send(`eqb ${i} ${v}`), 100);
+  s.oninput = () => { dragging.eq = i; f(s.value); };
+  s.onchange = () => { dragging.eq = -1; send(`eqb ${i} ${s.value}`); };
+});
+
+$("oShuf").onclick = () => st && send("shuf " + (st.shuf ? 0 : 1));
+$("oLoud").onclick = () => st && send("loud " + (st.loud ? 0 : 1));
+$("oAvc").onclick = () => st && send("avc " + (st.avc ? 0 : 1));
+$("oRes").onclick = () => st && send("res " + (st.res ? 0 : 1));
+document.querySelectorAll("[data-rep]").forEach((b) => (b.onclick = () => send("rep " + b.dataset.rep)));
+
+document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("sel", x === b));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("sel", t.id === b.dataset.tab));
+}));
+
+let toastT = 0;
+function toast(msg) {
+  $("toast").textContent = msg;
+  $("toast").classList.add("show");
+  clearTimeout(toastT);
+  toastT = setTimeout(() => $("toast").classList.remove("show"), 2500);
+}
+
+// Se il permesso MIDI e' gia' stato concesso, collega subito
+navigator.permissions?.query({ name: "midi", sysex: true }).then((p) => { if (p.state === "granted") connect(); }).catch(() => {});
+</script>
+</body>
+</html>
