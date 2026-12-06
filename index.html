@@ -91,6 +91,7 @@
 <header>
   <div id="dot"></div>
   <h1>Teensy MP3</h1>
+  <span id="viaMic" class="badge" style="display:none">via 2° Teensy</span>
   <span id="srcBadge" class="badge">SD</span>
 </header>
 
@@ -173,6 +174,23 @@
 
   <!-- Rete e microfono -->
   <section class="tab" id="tabNet">
+    <div class="card" id="mcCard" style="display:none">
+      <div class="row"><span class="grow">2° Teensy (collegato al telefono)</span><b id="mcPl">–</b></div>
+      <div class="kv"><span>Indirizzo</span><b id="mcIp">–</b></div>
+      <div class="kv"><span>Musica in cuffia</span><b id="mcMu">–</b></div>
+      <div class="dim small" style="margin-top:10px">Ingresso</div>
+      <div class="seg" style="margin-top:6px"><button id="mcMic">Microfono</button><button id="mcLine">Linea</button></div>
+      <div class="meter"><div id="mcIl"></div></div>
+      <div class="dim small" style="margin-bottom:8px">Livello dell'ingresso.</div>
+      <div class="row" id="mcGRow"><span>Guadagno microfono</span><span class="grow"></span><b id="mcGVal">–</b></div>
+      <input type="range" id="mcG" min="0" max="63" step="1">
+      <div class="row" id="mcLRow"><span>Livello linea (0 = segnale forte)</span><span class="grow"></span><b id="mcLVal">–</b></div>
+      <input type="range" id="mcL" min="0" max="15" step="1">
+      <div class="row" style="margin-top:6px"><span>Volume cuffie</span><span class="grow"></span><b id="mcVcVal">–</b></div>
+      <input type="range" id="mcVc" min="0" max="100" step="1">
+      <div class="meter"><div id="mcMl"></div></div>
+      <div class="dim small">Livello della musica in cuffia.</div>
+    </div>
     <div class="card">
       <div class="dim small" style="margin-bottom:4px">Rete</div>
       <div class="kv"><span>Ethernet</span><b id="nState">–</b></div>
@@ -209,6 +227,7 @@
       <div class="chips">
         <button data-cmd="i">i</button><button data-cmd="net">net</button><button data-cmd="mic">mic</button>
         <button data-cmd="duck">duck</button><button data-cmd="ls">ls</button><button data-cmd="?">?</button>
+        <button data-cmd="st">st (2° Teensy)</button><button data-cmd="h">h (2° Teensy)</button>
       </div>
       <div class="dim small" id="heap" style="margin-top:8px"></div>
     </div>
@@ -236,8 +255,9 @@ let st = null, lastStAt = 0, lastMsgAt = 0;
 let listing = { p: "/", n: 0, root: 1, e: [] };
 let track = { f: "", dir: "" };
 let spec = new Array(34).fill(0), specShown = new Array(34).fill(0);
-let dragging = { vol: false, eq: -1, mv: false, dl: false, dt: false, dh: false };
+let dragging = { vol: false, eq: -1, mv: false, dl: false, dt: false, dh: false, mcG: false, mcL: false, mcVc: false };
 let nt = null;
+let mc = null, mcAt = -1e9;
 
 // ---------------------------------------------------------------- MIDI
 async function connect() {
@@ -270,7 +290,7 @@ function pickPorts() {
     out = o;
     if (out) send("hi");
   }
-  if (!inp || !out) setLinked(false, "Teensy non trovato: controlla il cavo e che lo sketch sia compilato con USB Type \"Serial + MIDI + Audio\".");
+  if (!inp || !out) setLinked(false, "Teensy non trovato: controlla il cavo e che lo sketch sia compilato con USB Type \"Serial + MIDI + Audio\" (sul 2° Teensy \"Serial + MIDI\").");
 }
 
 function send(cmd) {
@@ -319,6 +339,7 @@ const handlers = {
   msg(m) { toast(m.m); log(m.m, "warn"); },
   nt(m) { nt = m; renderNet(); },
   txt(m) { log(m.m); },
+  mc(m) { mc = m; mcAt = performance.now(); renderMic(); },
 };
 
 // ---------------------------------------------------------------- render
@@ -385,6 +406,35 @@ function renderNet() {
   $("heap").textContent = `Memoria libera ${nt.heap} KB`;
   $("coName").textContent = nt.co ? nt.co.replace(/\.[^.]+$/, "") : "non impostata";
 }
+
+// stato del 2° Teensy, quando l'app e' collegata a lui invece che al player
+function renderMic() {
+  $("mcCard").style.display = "";
+  $("viaMic").style.display = "";
+  $("mcPl").textContent = mc.pl ? "player " + mc.pl : "player non trovato";
+  $("mcPl").className = mc.pl ? "ok" : "warn";
+  $("mcIp").textContent = mc.net === 1 ? mc.ip : ["cavo scollegato", "", "avvio non riuscito"][mc.net];
+  $("mcMu").textContent = mc.mu ? "ricevuta" : "non ricevuta";
+  $("mcMu").className = mc.mu ? "ok" : "dim";
+  $("mcMic").classList.toggle("on", !!mc.in);
+  $("mcLine").classList.toggle("on", !mc.in);
+  $("mcGRow").style.opacity = $("mcG").style.opacity = mc.in ? 1 : .45;
+  $("mcLRow").style.opacity = $("mcL").style.opacity = mc.in ? .45 : 1;
+  $("mcIl").style.width = Math.min(100, mc.il) + "%";
+  $("mcMl").style.width = Math.min(100, mc.ml) + "%";
+  const set = (id, v, txt) => { if (!dragging[id]) $(id).value = v; $(id + "Val").textContent = txt(v); };
+  set("mcG", mc.g, (v) => v + " dB");
+  set("mcL", mc.l, (v) => v);
+  set("mcVc", mc.vc, (v) => v + "%");
+}
+
+setInterval(() => {  // il 2° Teensy non risponde piu': si nasconde la sua scheda
+  if (mc && performance.now() - mcAt > 3500) {
+    mc = null;
+    $("mcCard").style.display = "none";
+    $("viaMic").style.display = "none";
+  }
+}, 1000);
 
 function log(text, cls) {
   const el = $("log");
@@ -502,6 +552,12 @@ const slider = (id, txt, cmd) => {
   $(id).onchange = (e) => { dragging[id] = false; send(cmd(+e.target.value)); };
 };
 slider("mv", (v) => v + "%", (v) => "mic " + v);
+// 2° Teensy (comandi suoi, non del player)
+slider("mcG", (v) => v + " dB", (v) => "g " + v);
+slider("mcL", (v) => v, (v) => "l " + v);
+slider("mcVc", (v) => v + "%", (v) => "vc " + v);
+$("mcMic").onclick = () => send("in mic");
+$("mcLine").onclick = () => send("in line");
 slider("dl", (v) => v + "%", (v) => `duck ${v}`);
 slider("dt", (v) => v + "%", (v) => `duck ${nt ? nt.dl : 25} ${v}`);
 slider("dh", (v) => (v / 1000).toFixed(1) + " s", (v) => `duck ${nt ? nt.dl : 25} ${nt ? nt.dt : 5} ${v}`);
