@@ -83,6 +83,10 @@
   #log .cmd { color: var(--accent2); }
   input[type=text] { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
     border-radius: 10px; padding: 10px; min-width: 0; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .keys button { padding: 12px 4px; font-size: 14px; line-height: 1.25; user-select: none; -webkit-user-select: none; touch-action: none; }
+  .keys button small { display: block; font-size: 11px; opacity: .7; }
+  .keys button.hw { outline: 3px solid var(--accent2); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chips button { padding: 6px 10px; font-size: 13px; }
 </style>
@@ -190,6 +194,18 @@
       <input type="range" id="mcVc" min="0" max="100" step="1">
       <div class="meter"><div id="mcMl"></div></div>
       <div class="dim small">Livello della musica in cuffia.</div>
+    </div>
+    <div class="card" id="keysCard" style="display:none">
+      <div class="row"><span class="grow">Tasti del 2° Teensy</span></div>
+      <div class="keys">
+        <button data-key="play" data-long="700">⏯ Play<small>pin 2 · lungo: stop</small></button>
+        <button data-key="prev">⏮ Indietro<small>pin 3</small></button>
+        <button data-key="next">⏭ Avanti<small>pin 4</small></button>
+        <button data-key="coreo" data-long="2000">★ Coreo<small>pin 14 · 2 s: imposta</small></button>
+        <button data-key="vol-">🎧 −<small>pin 5</small></button>
+        <button data-key="vol+">🎧 +<small>pin 9</small></button>
+      </div>
+      <div class="dim small" style="margin-top:8px">Toccali per fare come il tasto vero. Quando premi un tasto vero si illumina qui e la pressione compare nella Console: così provi i collegamenti.</div>
     </div>
     <div class="card">
       <div class="dim small" style="margin-bottom:4px">Rete</div>
@@ -410,6 +426,8 @@ function renderNet() {
 // stato del 2° Teensy, quando l'app e' collegata a lui invece che al player
 function renderMic() {
   $("mcCard").style.display = "";
+  $("keysCard").style.display = "";
+  document.querySelectorAll("[data-key]").forEach((b, i) => b.classList.toggle("hw", !!(mc.k & (1 << i))));
   $("viaMic").style.display = "";
   $("mcPl").textContent = mc.pl ? "player " + mc.pl : "player non trovato";
   $("mcPl").className = mc.pl ? "ok" : "warn";
@@ -432,6 +450,7 @@ setInterval(() => {  // il 2° Teensy non risponde piu': si nasconde la sua sche
   if (mc && performance.now() - mcAt > 3500) {
     mc = null;
     $("mcCard").style.display = "none";
+    $("keysCard").style.display = "none";
     $("viaMic").style.display = "none";
   }
 }, 1000);
@@ -557,6 +576,27 @@ slider("mcG", (v) => v + " dB", (v) => "g " + v);
 slider("mcL", (v) => v, (v) => "l " + v);
 slider("mcVc", (v) => v + "%", (v) => "vc " + v);
 $("mcMic").onclick = () => send("in mic");
+// tasti virtuali: pressione breve o lunga come quelli veri
+document.querySelectorAll("[data-key]").forEach((b) => {
+  let timer = null, fired = false;
+  const longMs = +b.dataset.long || 0;
+  b.onpointerdown = (e) => {
+    e.preventDefault();
+    b.classList.add("on");
+    fired = false;
+    if (longMs) timer = setTimeout(() => { fired = true; send("key " + b.dataset.key + " l"); }, longMs);
+    else { fired = true; send("key " + b.dataset.key); }
+  };
+  const up = () => {
+    if (!b.classList.contains("on")) return;
+    b.classList.remove("on");
+    clearTimeout(timer);
+    if (!fired) send("key " + b.dataset.key);
+  };
+  b.onpointerup = up;
+  b.onpointerleave = up;
+  b.onpointercancel = () => { clearTimeout(timer); fired = true; b.classList.remove("on"); };
+});
 $("mcLine").onclick = () => send("in line");
 slider("dl", (v) => v + "%", (v) => `duck ${v}`);
 slider("dt", (v) => v + "%", (v) => `duck ${nt ? nt.dl : 25} ${v}`);
