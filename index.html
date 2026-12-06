@@ -175,6 +175,8 @@
       <div class="opt"><span>Loudness</span><button id="oLoud">OFF</button></div>
       <div class="opt"><span>Volume automatico</span><button id="oAvc">OFF</button></div>
       <div class="opt"><span>Riprendi all'avvio</span><button id="oRes">OFF</button></div>
+      <div class="row" style="margin-top:10px"><span>Pausa tra i brani</span><span class="grow"></span><b id="gapVal">–</b></div>
+      <input type="range" id="gap" min="0" max="30" step="1">
     </div>
     <div class="dim small" id="cpu" style="text-align:center"></div>
   </section>
@@ -185,6 +187,8 @@
       <div class="row"><span class="grow">2° Teensy (collegato al telefono)</span><b id="mcPl">–</b></div>
       <div class="kv"><span>Indirizzo</span><b id="mcIp">–</b></div>
       <div class="kv"><span>Musica in cuffia</span><b id="mcMu">–</b></div>
+      <div class="row" style="margin-top:10px"><span class="grow dim small">Microfono</span><b id="mcOpen">–</b></div>
+      <div class="seg" style="margin-top:6px"><button id="mcAlways">Sempre attivo</button><button id="mcPtt">Col tasto (pin 16)</button></div>
       <div class="dim small" style="margin-top:10px">Ingresso</div>
       <div class="seg" style="margin-top:6px"><button id="mcMic">Microfono</button><button id="mcLine">Linea</button></div>
       <div class="meter"><div id="mcIl"></div></div>
@@ -207,6 +211,7 @@
         <button data-key="coreo" data-long="2000">★ Coreo<small>pin 14 · 2 s: imposta</small></button>
         <button data-key="vol-">🎧 −<small>pin 5</small></button>
         <button data-key="vol+">🎧 +<small>pin 9</small></button>
+        <button id="mcTalk" style="grid-column: 1 / -1">🎤 Parla<small>pin 16 · tieni premuto (modalità col tasto)</small></button>
       </div>
       <div class="dim small" style="margin-top:8px">Toccali per fare come il tasto vero. Quando premi un tasto vero si illumina qui e la pressione compare nella Console: così provi i collegamenti.</div>
     </div>
@@ -427,6 +432,8 @@ function renderStatus() {
   $("oLoud").textContent = st.loud ? "ON" : "OFF"; $("oLoud").classList.toggle("on", !!st.loud);
   $("oAvc").textContent = st.avc ? "ON" : "OFF"; $("oAvc").classList.toggle("on", !!st.avc);
   $("oRes").textContent = st.res ? "ON" : "OFF"; $("oRes").classList.toggle("on", !!st.res);
+  if (!dragging.gap) $("gap").value = st.gap || 0;
+  $("gapVal").textContent = (dragging.gap ? $("gap").value : st.gap || 0) + " s";
   document.querySelectorAll("[data-rep]").forEach((b) => b.classList.toggle("on", +b.dataset.rep === st.rep));
   $("cpu").textContent = `CPU audio max ${st.cpu}%`;
 }
@@ -462,6 +469,12 @@ function renderMic() {
   $("mcCard").style.display = "";
   $("keysCard").style.display = "";
   document.querySelectorAll("[data-key]").forEach((b, i) => b.classList.toggle("hw", !!(mc.k & (1 << i))));
+  $("mcTalk").classList.toggle("hw", !!(mc.k & 64));
+  $("mcAlways").classList.toggle("on", !mc.pt);
+  $("mcPtt").classList.toggle("on", !!mc.pt);
+  $("mcOpen").textContent = mc.mo ? "aperto" : "chiuso";
+  $("mcOpen").className = mc.mo ? "ok" : "warn";
+  $("mcTalk").disabled = !mc.pt;
   $("viaMic").style.display = "";
   $("mcPl").textContent = mc.pl ? "player " + mc.pl : "player non trovato";
   $("mcPl").className = mc.pl ? "ok" : "warn";
@@ -598,6 +611,8 @@ $("oShuf").onclick = () => st && send("shuf " + (st.shuf ? 0 : 1));
 $("oLoud").onclick = () => st && send("loud " + (st.loud ? 0 : 1));
 $("oAvc").onclick = () => st && send("avc " + (st.avc ? 0 : 1));
 $("oRes").onclick = () => st && send("res " + (st.res ? 0 : 1));
+$("gap").oninput = (e) => { dragging.gap = true; $("gapVal").textContent = e.target.value + " s"; };
+$("gap").onchange = (e) => { dragging.gap = false; send("gap " + e.target.value); };
 document.querySelectorAll("[data-rep]").forEach((b) => (b.onclick = () => send("rep " + b.dataset.rep)));
 
 // coreografia
@@ -616,6 +631,18 @@ slider("mcG", (v) => v + " dB", (v) => "g " + v);
 slider("mcL", (v) => v, (v) => "l " + v);
 slider("mcVc", (v) => v + "%", (v) => "vc " + v);
 $("mcMic").onclick = () => send("in mic");
+$("mcAlways").onclick = () => send("ptt 0");
+$("mcPtt").onclick = () => send("ptt 1");
+// "Parla": il microfono resta aperto finche' si tiene premuto
+{
+  const b = $("mcTalk");
+  let down = false;
+  b.onpointerdown = (e) => { e.preventDefault(); down = true; b.classList.add("on"); send("talk 1"); };
+  const up = () => { if (!down) return; down = false; b.classList.remove("on"); send("talk 0"); };
+  b.onpointerup = up;
+  b.onpointerleave = up;
+  b.onpointercancel = up;
+}
 // tasti virtuali: pressione breve o lunga come quelli veri
 document.querySelectorAll("[data-key]").forEach((b) => {
   let timer = null, fired = false;
