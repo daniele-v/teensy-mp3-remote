@@ -124,6 +124,14 @@
       <input type="range" id="vol" min="0" max="100" step="1">
     </div>
     <div class="card">
+      <div class="row"><span class="grow">Coreografia</span><b id="coName" class="ellipsis dim">–</b></div>
+      <div class="row" style="margin-top:8px">
+        <button id="bCoreo" class="on grow">▶ Coreografia</button>
+        <button id="bCoreoSet">Imposta brano attuale</button>
+      </div>
+      <div class="dim small" style="margin-top:6px">Suona una volta sola e poi si ferma.</div>
+    </div>
+    <div class="card">
       <div class="dim small" style="margin-bottom:8px">Sorgente audio</div>
       <div class="seg">
         <button id="srcSd">Scheda SD</button>
@@ -375,6 +383,7 @@ function renderNet() {
   set("dt", nt.dt, (v) => v + "%");
   set("dh", nt.dh, (v) => (v / 1000).toFixed(1) + " s");
   $("heap").textContent = `Memoria libera ${nt.heap} KB`;
+  $("coName").textContent = nt.co ? nt.co.replace(/\.[^.]+$/, "") : "non impostata";
 }
 
 function log(text, cls) {
@@ -481,6 +490,10 @@ $("oLoud").onclick = () => st && send("loud " + (st.loud ? 0 : 1));
 $("oAvc").onclick = () => st && send("avc " + (st.avc ? 0 : 1));
 $("oRes").onclick = () => st && send("res " + (st.res ? 0 : 1));
 document.querySelectorAll("[data-rep]").forEach((b) => (b.onclick = () => send("rep " + b.dataset.rep)));
+
+// coreografia
+$("bCoreo").onclick = () => send("coreo");
+$("bCoreoSet").onclick = () => { if (confirm("Il brano in riproduzione diventa la coreografia?")) send("coreo set"); };
 
 // microfono e ducking
 const slider = (id, txt, cmd) => {
