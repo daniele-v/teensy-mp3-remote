@@ -72,6 +72,19 @@
     pointer-events: none; max-width: 90vw; text-align: center; }
   #toast.show { opacity: 1; }
   .disabled { opacity: .45; pointer-events: none; }
+  .meter { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; position: relative; margin: 8px 0 4px; }
+  .meter > div { height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+  .meter > i { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--accent2); }
+  .kv { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .kv:last-child { border-bottom: 0; }
+  .ok { color: var(--accent); } .warn { color: var(--accent2); }
+  #log { height: 52vh; overflow-y: auto; font: 12.5px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap;
+    background: #0a0e13; border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin-bottom: 8px; }
+  #log .cmd { color: var(--accent2); }
+  input[type=text] { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; min-width: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips button { padding: 6px 10px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -115,6 +128,7 @@
       <div class="seg">
         <button id="srcSd">Scheda SD</button>
         <button id="srcUsb">Telefono (USB)</button>
+        <button id="srcNet">Rete (VBAN)</button>
       </div>
       <div id="usbHint" class="dim small" style="margin-top:8px"></div>
     </div>
@@ -148,12 +162,57 @@
     </div>
     <div class="dim small" id="cpu" style="text-align:center"></div>
   </section>
+
+  <!-- Rete e microfono -->
+  <section class="tab" id="tabNet">
+    <div class="card">
+      <div class="dim small" style="margin-bottom:4px">Rete</div>
+      <div class="kv"><span>Ethernet</span><b id="nState">–</b></div>
+      <div class="kv"><span>Indirizzo del player</span><b id="nIp">–</b></div>
+      <div class="kv"><span>Stream VBAN dal PC</span><b id="nVban">–</b></div>
+    </div>
+    <div class="card">
+      <div class="row"><span class="grow">Microfono di rete (2° Teensy)</span><b id="mState">–</b></div>
+      <div class="meter"><div id="mLevel"></div><i id="mThr"></i></div>
+      <div class="dim small">Livello della voce; la linea gialla è la soglia del ducking.</div>
+      <div class="row" style="margin-top:12px"><span>Volume della voce</span><span class="grow"></span><b id="mvVal">–</b></div>
+      <input type="range" id="mv" min="0" max="200" step="5">
+    </div>
+    <div class="card">
+      <div class="row"><span class="grow">Ducking: musica mentre si parla</span><b id="dNow">–</b></div>
+      <div class="meter"><div id="dMeter"></div></div>
+      <div class="row" style="margin-top:10px"><span>Musica mentre si parla</span><span class="grow"></span><b id="dlVal">–</b></div>
+      <input type="range" id="dl" min="0" max="100" step="5">
+      <div class="row"><span>Soglia della voce</span><span class="grow"></span><b id="dtVal">–</b></div>
+      <input type="range" id="dt" min="0" max="50" step="1">
+      <div class="row"><span>Risalita dopo</span><span class="grow"></span><b id="dhVal">–</b></div>
+      <input type="range" id="dh" min="100" max="5000" step="100">
+    </div>
+  </section>
+
+  <!-- Console -->
+  <section class="tab" id="tabCon">
+    <div class="card">
+      <div id="log"></div>
+      <form id="conForm" class="row">
+        <input type="text" id="conIn" class="grow" placeholder="comando (es. i, net, ls, v 50, ?)" autocomplete="off" autocapitalize="off">
+        <button class="on">Invia</button>
+      </form>
+      <div class="chips">
+        <button data-cmd="i">i</button><button data-cmd="net">net</button><button data-cmd="mic">mic</button>
+        <button data-cmd="duck">duck</button><button data-cmd="ls">ls</button><button data-cmd="?">?</button>
+      </div>
+      <div class="dim small" id="heap" style="margin-top:8px"></div>
+    </div>
+  </section>
 </main>
 
 <nav>
-  <button data-tab="tabPlay" class="sel">♫ In riproduzione</button>
+  <button data-tab="tabPlay" class="sel">♫ Play</button>
   <button data-tab="tabLib">▤ Libreria</button>
-  <button data-tab="tabEq">☰ EQ e opzioni</button>
+  <button data-tab="tabEq">☰ EQ</button>
+  <button data-tab="tabNet">⇄ Rete</button>
+  <button data-tab="tabCon">⌨ Console</button>
 </nav>
 <div id="toast"></div>
 
@@ -169,7 +228,8 @@ let st = null, lastStAt = 0, lastMsgAt = 0;
 let listing = { p: "/", n: 0, root: 1, e: [] };
 let track = { f: "", dir: "" };
 let spec = new Array(34).fill(0), specShown = new Array(34).fill(0);
-let dragging = { vol: false, eq: -1 };
+let dragging = { vol: false, eq: -1, mv: false, dl: false, dt: false, dh: false };
+let nt = null;
 
 // ---------------------------------------------------------------- MIDI
 async function connect() {
@@ -248,7 +308,9 @@ const handlers = {
     $("eqPreset").innerHTML = m.n.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join("");
     if (st) $("eqPreset").value = st.eq;
   },
-  msg(m) { toast(m.m); },
+  msg(m) { toast(m.m); log(m.m, "warn"); },
+  nt(m) { nt = m; renderNet(); },
+  txt(m) { log(m.m); },
 };
 
 // ---------------------------------------------------------------- render
@@ -256,20 +318,23 @@ const fmt = (ms) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function renderStatus() {
-  const usb = st.src === 1;
-  $("srcBadge").textContent = usb ? "USB" : "SD";
-  $("srcSd").classList.toggle("on", !usb);
+  const usb = st.src === 1, net = st.src === 2, ext = st.src !== 0;
+  $("srcBadge").textContent = ["SD", "USB", "RETE"][st.src] || "SD";
+  $("srcSd").classList.toggle("on", st.src === 0);
   $("srcUsb").classList.toggle("on", usb);
+  $("srcNet").classList.toggle("on", net);
   $("srcUsb").disabled = !st.usb;
-  $("usbHint").textContent = !st.usb ? "Audio USB non attivo nel firmware (USB Type \"Serial + MIDI + Audio\")."
-    : usb ? "Il Teensy suona l'audio del telefono: avvia la musica da qualsiasi app."
+  $("srcNet").disabled = !st.net;
+  $("usbHint").textContent = usb ? "Il Teensy suona l'audio del telefono: avvia la musica da qualsiasi app."
+    : net ? "Rete VBAN: " + (NET_STATES[st.net] || "") + ". Invia lo stream da Voicemeeter al Teensy (44,1 kHz)."
+    : !st.usb ? "Audio USB non attivo nel firmware (USB Type \"Serial + MIDI + Audio\")."
     : "";
-  $("bPlay").textContent = st.ps === 1 && !usb ? "⏸" : "▶";
-  $("progWrap").style.display = usb ? "none" : "";
+  $("bPlay").textContent = st.ps === 1 && !ext ? "⏸" : "▶";
+  $("progWrap").style.display = ext ? "none" : "";
   if (!dragging.vol) { $("vol").value = st.vol; }
   $("volVal").textContent = st.vol;
-  if (usb) {
-    $("title").textContent = "Audio USB dal telefono";
+  if (ext) {
+    $("title").textContent = usb ? "Audio USB dal telefono" : "Audio di rete (VBAN)";
     $("artist").innerHTML = "&nbsp;"; $("album").innerHTML = "&nbsp;";
   } else renderTrack();
   $("tInfo").textContent = st.of ? `${st.n}/${st.of}` + (track.kb ? `  ${track.vbr ? "VBR " : ""}${track.kb} kbps` : "") : "";
@@ -287,8 +352,44 @@ function renderStatus() {
   $("cpu").textContent = `CPU audio max ${st.cpu}%`;
 }
 
+const NET_STATES = ["non attiva nel firmware", "cavo scollegato", "richiesta indirizzo IP…", "pronta", "nessun indirizzo IP (DHCP)"];
+
+function renderNet() {
+  if (st) {
+    $("nState").textContent = NET_STATES[st.net] || "–";
+    $("nState").className = st.net === 3 ? "ok" : "warn";
+  }
+  $("nIp").textContent = nt.ip || "–";
+  $("nVban").textContent = nt.vb ? "ricevuto" : "non ricevuto";
+  $("nVban").className = nt.vb ? "ok" : "dim";
+  $("mState").textContent = nt.mic ? "collegato (" + nt.mip + ")" : "non collegato";
+  $("mState").className = nt.mic ? "ok" : "dim";
+  $("mLevel").style.width = Math.min(100, nt.ml) + "%";
+  $("mThr").style.left = nt.dt + "%";
+  $("dNow").textContent = nt.mic ? nt.dk + "%" : "–";
+  $("dMeter").style.width = nt.dk + "%";
+  $("dMeter").style.background = nt.dk < 99 ? "var(--accent2)" : "var(--accent)";
+  const set = (id, v, txt) => { if (!dragging[id]) $(id).value = v; $(id + "Val").textContent = txt(v); };
+  set("mv", nt.mv, (v) => v + "%");
+  set("dl", nt.dl, (v) => v + "%");
+  set("dt", nt.dt, (v) => v + "%");
+  set("dh", nt.dh, (v) => (v / 1000).toFixed(1) + " s");
+  $("heap").textContent = `Memoria libera ${nt.heap} KB`;
+}
+
+function log(text, cls) {
+  const el = $("log");
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = text;
+  el.appendChild(line);
+  while (el.childElementCount > 400) el.firstChild.remove();
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
 function renderTrack() {
-  if (st && st.src === 1) return;
+  if (st && st.src !== 0) return;
   $("title").textContent = track.ti || "Nessun brano";
   $("artist").textContent = track.ti ? (track.ar || "Artista sconosciuto") : " ";
   $("album").textContent = track.al || " ";
@@ -351,6 +452,7 @@ $("bPrev").onclick = () => send("b");
 $("bPlay").oncontextmenu = (e) => { e.preventDefault(); send("s"); };  // pressione lunga = stop
 $("srcSd").onclick = () => send("src sd");
 $("srcUsb").onclick = () => send("src usb");
+$("srcNet").onclick = () => send("src net");
 
 const sendVol = throttle((v) => send("v " + v), 80);
 $("vol").oninput = (e) => { dragging.vol = true; $("volVal").textContent = e.target.value; sendVol(e.target.value); };
@@ -379,6 +481,22 @@ $("oLoud").onclick = () => st && send("loud " + (st.loud ? 0 : 1));
 $("oAvc").onclick = () => st && send("avc " + (st.avc ? 0 : 1));
 $("oRes").onclick = () => st && send("res " + (st.res ? 0 : 1));
 document.querySelectorAll("[data-rep]").forEach((b) => (b.onclick = () => send("rep " + b.dataset.rep)));
+
+// microfono e ducking
+const slider = (id, txt, cmd) => {
+  const f = throttle((v) => send(cmd(v)), 120);
+  $(id).oninput = (e) => { dragging[id] = true; $(id + "Val").textContent = txt(+e.target.value); f(+e.target.value); };
+  $(id).onchange = (e) => { dragging[id] = false; send(cmd(+e.target.value)); };
+};
+slider("mv", (v) => v + "%", (v) => "mic " + v);
+slider("dl", (v) => v + "%", (v) => `duck ${v}`);
+slider("dt", (v) => v + "%", (v) => `duck ${nt ? nt.dl : 25} ${v}`);
+slider("dh", (v) => (v / 1000).toFixed(1) + " s", (v) => `duck ${nt ? nt.dl : 25} ${nt ? nt.dt : 5} ${v}`);
+
+// console
+const sendCmd = (c) => { if (!c) return; log("> " + c, "cmd"); send(c); };
+$("conForm").onsubmit = (e) => { e.preventDefault(); sendCmd($("conIn").value.trim()); $("conIn").value = ""; };
+document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => sendCmd(b.dataset.cmd)));
 
 document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("sel", x === b));
