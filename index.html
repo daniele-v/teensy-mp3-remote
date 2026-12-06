@@ -189,6 +189,7 @@
       <div class="kv"><span>Musica in cuffia</span><b id="mcMu">–</b></div>
       <div class="row" style="margin-top:10px"><span class="grow dim small">Microfono</span><b id="mcOpen">–</b></div>
       <div class="seg" style="margin-top:6px"><button id="mcAlways">Sempre attivo</button><button id="mcPtt">Col tasto (pin 16)</button></div>
+      <div class="opt" style="margin-top:10px"><span>Togli la musica in cuffia mentre parlo</span><button id="mcHm">–</button></div>
       <div class="dim small" style="margin-top:10px">Ingresso</div>
       <div class="seg" style="margin-top:6px"><button id="mcMic">Microfono</button><button id="mcLine">Linea</button></div>
       <div class="meter"><div id="mcIl"></div></div>
@@ -475,6 +476,8 @@ function renderMic() {
   $("mcOpen").textContent = mc.mo ? "aperto" : "chiuso";
   $("mcOpen").className = mc.mo ? "ok" : "warn";
   $("mcTalk").disabled = !mc.pt;
+  $("mcHm").textContent = mc.hm ? (mc.hq ? "ON · ora tolta" : "ON") : "OFF";
+  $("mcHm").classList.toggle("on", !!mc.hm);
   $("viaMic").style.display = "";
   $("mcPl").textContent = mc.pl ? "player " + mc.pl : "player non trovato";
   $("mcPl").className = mc.pl ? "ok" : "warn";
@@ -632,6 +635,7 @@ slider("mcL", (v) => v, (v) => "l " + v);
 slider("mcVc", (v) => v + "%", (v) => "vc " + v);
 $("mcMic").onclick = () => send("in mic");
 $("mcAlways").onclick = () => send("ptt 0");
+$("mcHm").onclick = () => mc && send("hm " + (mc.hm ? 0 : 1));
 $("mcPtt").onclick = () => send("ptt 1");
 // "Parla": il microfono resta aperto finche' si tiene premuto
 {
