@@ -148,6 +148,11 @@
       </div>
       <div id="usbHint" class="dim small" style="margin-top:8px"></div>
     </div>
+    <div class="card" id="phoneCard" style="display:none">
+      <div class="row"><span class="grow">Audio del telefono → player (Wi-Fi)</span><b id="phoneState" class="dim">spento</b></div>
+      <button id="bPhone" class="on" style="width:100%;margin-top:8px">Invia l'audio del telefono</button>
+      <div class="dim small" style="margin-top:6px">Manda al player tutto quello che suona il telefono (stream VBAN "Stream1", come Voicemeeter) e passa il player alla sorgente Rete. Alcune app (es. Spotify, Netflix) non si lasciano catturare.</div>
+    </div>
   </section>
 
   <!-- Libreria -->
@@ -349,7 +354,13 @@ function usePort(d) {
   if (out) send("hi");
 }
 
+// App Android (WebView): niente Web MIDI, i comandi vanno via Wi-Fi.
+// I comandi del 2° Teensy vanno a lui (porta 4211), tutti gli altri al player (4210).
+const NET = !!window.TeensyNet;
+const MIC_CMD = /^(st|h|in (mic|line)|g \d+|l \d+|vc \d+|ptt [01]|hm [01]|talk [01]|key .+)$/;
+
 function send(cmd) {
+  if (NET) { TeensyNet.send(MIC_CMD.test(cmd) ? "mic" : "player", cmd); return; }
   if (!out) return;
   const bytes = [...HDR];
   for (const ch of cmd) bytes.push(ch.charCodeAt(0) & 0x7f);
@@ -369,8 +380,37 @@ function onMessage(ev) {
   handlers[m.t]?.(m);
 }
 
+// Messaggio JSON arrivato via Wi-Fi (lo chiama l'app Android)
+window.netMessage = (from, s) => {
+  let m;
+  try { m = JSON.parse(s); } catch (e) { return; }
+  lastMsgAt = performance.now();
+  setLinked(true);
+  handlers[m.t]?.(m);
+};
+
+// Stato della ricerca in rete: {player: "ip" | "", mic: "ip" | ""}
+window.netState = (s) => {
+  const n = JSON.parse(s);
+  $("connectHelp").textContent = n.player ? "Player trovato (" + n.player + "), in attesa di risposta…"
+    : "Cerco il player in Wi-Fi… Telefono e Teensy devono essere sulla stessa rete.";
+};
+
+// Stato dell'invio audio dal telefono: {on: bool, text: "..."}
+window.audioState = (s) => {
+  const a = JSON.parse(s);
+  $("phoneState").textContent = a.text;
+  $("phoneState").className = a.on ? "ok" : "dim";
+  $("bPhone").textContent = a.on ? "Ferma l'audio del telefono" : "Invia l'audio del telefono";
+  $("bPhone").classList.toggle("on", !a.on);
+  if (a.on && st && st.src !== 2) send("src net");
+};
+
 setInterval(() => {
-  if (out) send("hi");  // keep-alive: il Teensy trasmette solo se lo riceve
+  if (NET) {  // keep-alive a tutti e due; al player si chiede anche lo spettro
+    TeensyNet.send("player", "sp 1");
+    TeensyNet.send("mic", "hi");
+  } else if (out) send("hi");  // keep-alive: il Teensy trasmette solo se lo riceve
   if (performance.now() - lastMsgAt > 3500) setLinked(false);
 }, 1500);
 
@@ -574,6 +614,15 @@ function throttle(fn, ms) {
 }
 
 $("bConnect").onclick = connect;
+if (NET) {
+  $("bConnect").style.display = "none";
+  $("portSel").style.display = "none";
+  $("viaMic").textContent = "2° Teensy";
+  $("phoneCard").style.display = "";
+  $("connectHelp").textContent = "Cerco il player in Wi-Fi… Telefono e Teensy devono essere sulla stessa rete.";
+  $("bPhone").onclick = () => TeensyNet.audio($("bPhone").textContent.startsWith("Invia"));
+  TeensyNet.ready();
+}
 $("portSel").onchange = (e) => {
   const names = JSON.parse(e.target.dataset.names || "[]");
   const name = names[+e.target.value];
