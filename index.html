@@ -43,6 +43,8 @@
   input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
   .seg { display: flex; gap: 6px; }
   .seg button { flex: 1; }
+  #portSel { font: inherit; font-size: 13px; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 4px 6px; max-width: 45vw; }
   .badge { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--panel2); color: var(--accent2); border: 1px solid var(--line); }
 
   #list { list-style: none; margin: 0; padding: 0; }
@@ -95,6 +97,7 @@
 <header>
   <div id="dot"></div>
   <h1>Teensy MP3</h1>
+  <select id="portSel" title="Teensy a cui collegarsi" style="display:none"></select>
   <span id="viaMic" class="badge" style="display:none">via 2° Teensy</span>
   <span id="srcBadge" class="badge">SD</span>
 </header>
@@ -291,22 +294,53 @@ async function connect() {
   pickPorts();
 }
 
+// Dispositivi MIDI con ingresso e uscita dello stesso nome (i Teensy per primi).
+// Con piu' Teensy collegati (es. player e 2° Teensy sullo stesso PC) si sceglie
+// dal menu in alto; la scelta resta salvata nel browser.
+let chosenPort = null;  // scelta fatta dal menu (salvata anche nel browser, se si puo')
+const loadPort = () => { try { return localStorage.getItem("midiPort"); } catch (e) { return null; } };
+const savePort = (n) => { try { localStorage.setItem("midiPort", n); } catch (e) { /* pagina senza memoria locale */ } };
+
+function devices() {
+  const live = (map) => [...map.values()].filter((p) => p.state !== "disconnected");
+  const ins = live(midi.inputs), outs = live(midi.outputs);
+  const list = [];
+  for (const o of outs) {
+    const i = ins.find((x) => x.name === o.name && !list.some((d) => d.inp === x));
+    if (i) list.push({ name: o.name, inp: i, out: o, teensy: /teensy/i.test(o.name + " " + o.manufacturer) });
+  }
+  const teensy = list.filter((d) => d.teensy);
+  return teensy.length ? teensy : list;
+}
+
 function pickPorts() {
-  const find = (map) => {
-    const all = [...map.values()].filter((p) => p.state !== "disconnected");
-    return all.find((p) => /teensy/i.test(p.name + " " + p.manufacturer)) || null;
-  };
-  const i = find(midi.inputs), o = find(midi.outputs);
-  if (i !== inp) {
-    if (inp) inp.onmidimessage = null;
-    inp = i;
-    if (inp) inp.onmidimessage = onMessage;
-  }
-  if (o !== out) {
-    out = o;
-    if (out) send("hi");
-  }
+  const list = devices();
+  const sel = $("portSel");
+  const wanted = chosenPort || loadPort() || (out ? out.name : "");
+  sel.innerHTML = list.map((d, k) => `<option value="${k}">${esc(d.name)}</option>`).join("");
+  let k = list.findIndex((d) => d.name === wanted);
+  if (k < 0 && list.length) k = 0;
+  if (k >= 0) sel.value = k;
+  // il valore delle option e' l'indice: si confronta per nome
+  sel.dataset.names = JSON.stringify(list.map((d) => d.name));
+  sel.style.display = list.length > 1 ? "" : "none";
+  usePort(k >= 0 ? list[k] : null);
   if (!inp || !out) setLinked(false, "Teensy non trovato: controlla il cavo e che lo sketch sia compilato con USB Type \"Serial + MIDI + Audio\" (sul 2° Teensy \"Serial + MIDI\").");
+}
+
+function usePort(d) {
+  const i = d ? d.inp : null, o = d ? d.out : null;
+  if (i === inp && o === out) return;
+  if (inp) inp.onmidimessage = null;
+  inp = i;
+  out = o;
+  // si riparte da zero: i dati del dispositivo di prima non valgono piu'
+  st = null; nt = null; mc = null; mcAt = -1e9; lastMsgAt = 0;
+  listing = { p: "/", n: 0, root: 1, e: [] };
+  $("mcCard").style.display = $("keysCard").style.display = $("viaMic").style.display = "none";
+  setLinked(false);
+  if (inp) inp.onmidimessage = onMessage;
+  if (out) send("hi");
 }
 
 function send(cmd) {
@@ -524,6 +558,12 @@ function throttle(fn, ms) {
 }
 
 $("bConnect").onclick = connect;
+$("portSel").onchange = (e) => {
+  const names = JSON.parse(e.target.dataset.names || "[]");
+  const name = names[+e.target.value];
+  if (name) { chosenPort = name; savePort(name); }
+  pickPorts();
+};
 $("bPlay").onclick = () => send("p");
 $("bNext").onclick = () => send("n");
 $("bPrev").onclick = () => send("b");
